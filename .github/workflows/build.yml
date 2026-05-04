@@ -1,0 +1,72 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [created]
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        go-version: [1.21.x]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ matrix.go-version }}
+
+    - name: Install dependencies
+      run: go mod download
+
+    - name: Build
+      run: |
+        if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+          go build -o muzei-desktop.exe .
+        else
+          go build -o muzei-desktop .
+        fi
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: muzei-desktop-${{ matrix.os }}
+        path: |
+          muzei-desktop
+          muzei-desktop.exe
+        if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+
+    - name: List artifacts
+      run: find artifacts -type f
+
+    - name: Create release assets
+      run: |
+        mkdir -p release
+        cp artifacts/muzei-desktop-ubuntu-latest/muzei-desktop release/muzei-desktop-linux-amd64
+        cp artifacts/muzei-desktop-windows-latest/muzei-desktop.exe release/muzei-desktop-windows-amd64.exe
+        cd release && sha256sum * > checksums.txt
+
+    - name: Upload release assets
+      uses: softprops/action-gh-release@v1
+      with:
+        files: release/*
